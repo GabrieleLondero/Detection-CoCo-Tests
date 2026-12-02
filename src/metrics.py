@@ -82,6 +82,8 @@ def match_predictions(predictions, ground_truth, iou_threshold=0.5):
     true_positives = 0
     false_positives = 0
 
+    predictions = predictions[np.argsort(-predictions[:, 4])]
+
     for prediction in predictions:
         pred_box = prediction[:4]
         pred_class = prediction[5]
