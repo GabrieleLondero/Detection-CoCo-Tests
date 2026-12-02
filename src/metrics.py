@@ -132,3 +132,65 @@ if __name__ == "__main__":
     print(f"TP: {tp}")
     print(f"FP: {fp}")
     print(f"FN: {fn}")
+
+
+def match_predictions_detailed(predictions, ground_truth, iou_threshold=0.5):
+    """
+    Returns matching information, including the indices
+    of matched predictions, false positives and false negatives.
+    """
+
+    gt_boxes = [
+        yolo_to_xyxy(annotation[1:])
+        for annotation in ground_truth
+    ]
+
+    gt_classes = ground_truth[:, 0]
+
+    matched_gt = set()
+    matches = []
+    false_positive_indices = []
+
+    order = np.argsort(-predictions[:, 4])
+
+    for pred_idx in order:
+        prediction = predictions[pred_idx]
+
+        pred_box = prediction[:4]
+        pred_class = prediction[5]
+
+        best_iou = 0
+        best_gt_idx = -1
+
+        for gt_idx, gt_box in enumerate(gt_boxes):
+            if gt_idx in matched_gt:
+                continue
+
+            if gt_classes[gt_idx] != pred_class:
+                continue
+
+            iou = calculate_iou(pred_box, gt_box)
+
+            if iou > best_iou:
+                best_iou = iou
+                best_gt_idx = gt_idx
+
+        if best_iou >= iou_threshold:
+            matched_gt.add(best_gt_idx)
+            matches.append((pred_idx, best_gt_idx))
+        else:
+            false_positive_indices.append(pred_idx)
+
+    false_negative_indices = [
+        idx for idx in range(len(ground_truth))
+        if idx not in matched_gt
+    ]
+
+    return {
+        "tp": len(matches),
+        "fp": len(false_positive_indices),
+        "fn": len(false_negative_indices),
+        "matches": matches,
+        "fp_indices": false_positive_indices,
+        "fn_indices": false_negative_indices,
+    }
