@@ -194,3 +194,202 @@ def match_predictions_detailed(predictions, ground_truth, iou_threshold=0.5):
         "fp_indices": false_positive_indices,
         "fn_indices": false_negative_indices,
     }
+
+
+def calculate_average_precision(tp_flags, fp_flags, num_ground_truth):
+    """
+    Calculate Average Precision from ordered TP/FP predictions.
+    """
+
+    if num_ground_truth == 0:
+        return None
+
+    if len(tp_flags) == 0:
+        return 0.0
+
+    tp_cumulative = np.cumsum(tp_flags)
+    fp_cumulative = np.cumsum(fp_flags)
+
+    recalls = tp_cumulative / num_ground_truth
+
+    precisions = tp_cumulative / (
+        tp_cumulative + fp_cumulative
+    )
+
+    # Add boundary points.
+    recalls = np.concatenate(([0.0], recalls, [1.0]))
+    precisions = np.concatenate(([0.0], precisions, [0.0]))
+
+    # Precision envelope.
+    for i in range(len(precisions) - 2, -1, -1):
+        precisions[i] = max(
+            precisions[i],
+            precisions[i + 1],
+        )
+
+    # Integrate the precision-recall curve.
+    indices = np.where(recalls[1:] != recalls[:-1])[0]
+
+    ap = np.sum(
+        (recalls[indices + 1] - recalls[indices])
+        * precisions[indices + 1]
+    )
+
+    return float(ap)
+
+
+def calculate_ap_for_class(
+    predictions_by_image,
+    ground_truth_by_image,
+    class_id,
+    iou_threshold,
+):
+    """
+    Calculate AP for one class at one IoU threshold.
+
+    Predictions format:
+        [x1, y1, x2, y2, confidence, class_id]
+
+    Ground truth format:
+        [class_id, x_center, y_center, width, height]
+    """
+
+    all_predictions = []
+    num_ground_truth = 0
+
+    # Collect ground truth boxes and predictions.
+    gt_boxes_by_image = {}
+
+    for image_idx, ground_truth in enumerate(ground_truth_by_image):
+        class_gt = ground_truth[
+            ground_truth[:, 0] == class_id
+        ]
+
+        gt_boxes_by_image[image_idx] = [
+            yolo_to_xyxy(annotation[1:])
+            for annotation in class_gt
+        ]
+
+        num_ground_truth += len(class_gt)
+
+        predictions = predictions_by_image[image_idx]
+
+        class_predictions = predictions[
+            predictions[:, 5] == class_id
+        ]
+
+        for prediction in class_predictions:
+            all_predictions.append(
+                (
+                    float(prediction[4]),
+                    image_idx,
+                    prediction[:4],
+                )
+            )
+
+    if num_ground_truth == 0:
+        return None
+
+    # Sort predictions globally by confidence.
+    all_predictions.sort(
+        key=lambda item: item[0],
+        reverse=True,
+    )
+
+    matched_gt = {
+        image_idx: set()
+        for image_idx in range(len(ground_truth_by_image))
+    }
+
+    tp_flags = []
+    fp_flags = []
+
+    for confidence, image_idx, pred_box in all_predictions:
+        gt_boxes = gt_boxes_by_image[image_idx]
+
+        best_iou = 0.0
+        best_gt_idx = -1
+
+        for gt_idx, gt_box in enumerate(gt_boxes):
+            if gt_idx in matched_gt[image_idx]:
+                continue
+
+            iou = calculate_iou(pred_box, gt_box)
+
+            if iou > best_iou:
+                best_iou = iou
+                best_gt_idx = gt_idx
+
+        if best_iou >= iou_threshold:
+            matched_gt[image_idx].add(best_gt_idx)
+            tp_flags.append(1)
+            fp_flags.append(0)
+        else:
+            tp_flags.append(0)
+            fp_flags.append(1)
+
+    return calculate_average_precision(
+        np.array(tp_flags),
+        np.array(fp_flags),
+        num_ground_truth,
+    )
+
+
+def evaluate_map(predictions_by_image, ground_truth_by_image):
+    """
+    Calculate mAP@50 and mAP@50:95.
+
+    Returns:
+        map50
+        map50_95
+        per_class_ap
+    """
+
+    # Only evaluate classes that appear in ground truth.
+    class_ids = sorted({
+        int(annotation[0])
+        for ground_truth in ground_truth_by_image
+        for annotation in ground_truth
+    })
+
+    iou_thresholds = np.arange(
+        0.50,
+        0.96,
+        0.05,
+    )
+
+    per_class_ap = {}
+
+    all_ap50 = []
+    all_ap = []
+
+    for class_id in class_ids:
+        class_aps = []
+
+        for iou_threshold in iou_thresholds:
+            ap = calculate_ap_for_class(
+                predictions_by_image,
+                ground_truth_by_image,
+                class_id,
+                iou_threshold,
+            )
+
+            if ap is not None:
+                class_aps.append(ap)
+
+        if class_aps:
+            per_class_ap[class_id] = class_aps
+            all_ap50.append(class_aps[0])
+            all_ap.extend(class_aps)
+
+    map50 = float(np.mean(all_ap50)) if all_ap50 else 0.0
+    map50_95 = float(np.mean(all_ap)) if all_ap else 0.0
+
+    return {
+        "map50": map50,
+        "map50_95": map50_95,
+        "per_class_ap": per_class_ap,
+        "iou_thresholds": iou_thresholds,
+    }
+
+   

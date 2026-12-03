@@ -7,7 +7,7 @@ from kyolo.preprocessing import YOLOPreprocessor
 from kyolo.postprocessing import YOLOPostprocessor
 
 from dataset import load_dataset
-from metrics import match_predictions_detailed
+from metrics import match_predictions_detailed, evaluate_map
 from visualize_evaluations import visualize_evaluation
 
 
@@ -36,11 +36,6 @@ def convert_predictions_to_original(
     original_width,
     original_height,
 ):
-    """
-    Convert boxes from letterboxed pixel coordinates
-    to normalized coordinates in the original image.
-    """
-
     predictions = detections.copy()
 
     ratio_x, ratio_y = ratio
@@ -91,6 +86,9 @@ def main():
     total_fp = 0
     total_fn = 0
 
+    all_predictions = []
+    all_ground_truth = []
+
     for sample in dataset:
         image_path = sample["image_path"]
         ground_truth = sample["annotations"]
@@ -128,6 +126,10 @@ def main():
             original_height,
         )
 
+        # Store predictions and ground truth for mAP
+        all_predictions.append(predictions)
+        all_ground_truth.append(ground_truth)
+
         # Match predictions with ground truth
         matching = match_predictions_detailed(
             predictions,
@@ -159,7 +161,7 @@ def main():
         print(f"Ground truth: {len(ground_truth)}")
         print(f"TP: {tp} | FP: {fp} | FN: {fn}")
 
-    # Calculate final metrics
+    # Calculate Precision and Recall
     precision = (
         total_tp / (total_tp + total_fp)
         if total_tp + total_fp > 0 else 0
@@ -176,6 +178,25 @@ def main():
     print(f"Total FN: {total_fn}")
     print(f"Precision: {precision:.4f}")
     print(f"Recall: {recall:.4f}")
+
+    # Calculate mAP
+    map_results = evaluate_map(
+        all_predictions,
+        all_ground_truth,
+    )
+
+    print("\n========== mAP RESULTS ==========")
+    print(f"mAP@50:    {map_results['map50']:.4f}")
+    print(f"mAP@50:95: {map_results['map50_95']:.4f}")
+
+    print("\nPer-class AP:")
+
+    for class_id, aps in map_results["per_class_ap"].items():
+        print(
+            f"Class {class_id}: "
+            f"AP50={aps[0]:.4f} | "
+            f"AP50:95={np.mean(aps):.4f}"
+        )
 
 
 if __name__ == "__main__":
