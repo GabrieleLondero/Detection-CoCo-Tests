@@ -1,16 +1,28 @@
 import inspect
 
+from kyolo.training import YOLODetector
 from kyolo.losses import YOLODetectionLoss
+import inspect
+from kyolo.training import YOLODetector
+import inspect
 from kyolo.training import YOLODetector
 
-print("YOLODetectionLoss:")
-print(inspect.signature(YOLODetectionLoss))
+print("=== YOLODetector._targets ===")
+print(inspect.getsource(YOLODetector._targets))
 
-print("\nYOLODetector:")
-print(inspect.signature(YOLODetector))
+print(inspect.getsource(YOLODetector.compute_loss))
 
-print("\nYOLODetector.compile:")
-print(inspect.signature(YOLODetector.compile))
+print("=== YOLODetectionLoss class ===")
+print(inspect.getsource(YOLODetectionLoss))
 
-print("\nYOLODetector.fit:")
-print(inspect.signature(YOLODetector.fit))
+print("\n=== YOLODetectionLoss methods ===")
+print([
+    name for name, value in inspect.getmembers(YOLODetectionLoss)
+    if not name.startswith("_") and callable(value)
+])
+
+print("\n=== YOLODetector._compute_loss ===")
+print(inspect.getsource(YOLODetector._compute_loss))
+
+print("\n=== YOLODetector.__init__ ===")
+print(inspect.getsource(YOLODetector.__init__))
